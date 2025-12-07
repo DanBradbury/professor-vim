@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Slowest Performing Functions Report</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 20px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 8px;
+      text-align: left;
+    }
+    th {
+      background-color: #f4f4f4;
+    }
+    .expandable {
+      cursor: pointer;
+      color: blue;
+      text-decoration: underline;
+    }
+    .definition {
+      display: none;
+      margin-top: 10px;
+      padding: 10px;
+      background-color: #f9f9f9;
+      border: 1px solid #ddd;
+    }
+  </style>
+  <script>
+    function toggleDefinition(id) {
+      const definition = document.getElementById(id);
+      if (definition.style.display === "none" || definition.style.display === "") {
+        definition.style.display = "block";
+      } else {
+        definition.style.display = "none";
+      }
+    }
+    function filterTable() {
+      const input = document.getElementById('filterInput');
+      const filter = input.value.toLowerCase();
+      const table = document.querySelector('tbody');
+      const rows = table.getElementsByTagName('tr');
+
+      for (let i = 0; i < rows.length; i++) {
+        const functionNameCell = rows[i].getElementsByTagName('td')[0];
+        if (functionNameCell) {
+          const functionName = functionNameCell.textContent || functionNameCell.innerText;
+          if (functionName.toLowerCase().indexOf(filter) > -1) {
+            rows[i].style.display = '';
+          } else {
+            rows[i].style.display = 'none';
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body>
+  <h1>Slowest Functions</h1>
+
+  <div class="filter-container">
+    <label for="filterInput">Filter by Function Name: </label>
+    <input type="text" id="filterInput" onkeyup="filterTable()" placeholder="Type to filter...">
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Function Name</th>
+        <th>Times Called</th>
+        <th>Total Time (ms)</th>
+        <th>Self Time (ms)</th>
+        <th>Details</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% functions.each do |function| %>
+        <tr id="<%= function['name'].gsub('#', '-').gsub('()', '') %>">
+          <td><%= function["name"] %></td>
+          <td><%= function["times_called"] %></td>
+          <td><%= function["total_time"] %></td>
+          <td><%= function["self_time"] %></td>
+          <td>
+            <span class="expandable" onclick="toggleDefinition('definition-<%= function["rowid"] %>')">View Definition</span>
+            <div id="definition-<%= function["rowid"] %>" class="definition">
+              <code><%= function["definition"] %></code>
+              <pre><%= function["run_details"] %></pre>
+            </div>
+          </td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</body>
+</html>
