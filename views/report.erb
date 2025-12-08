@@ -111,6 +111,12 @@
       });
     }
 
+    function filterBySession() {
+      const sessionFilter = document.getElementById('sessionFilter');
+      const selectedSession = sessionFilter.value;
+      window.location.href = '/?session=' + selectedSession;
+    }
+
     function clearDatabase() {
       if (confirm('Are you sure you want to clear all database entries? This action cannot be undone.')) {
         fetch('/clear', {
@@ -134,7 +140,17 @@
 <body>
   <h1>Slowest Functions</h1>
 
-  <div class="filter-container">
+  <div class="filter-container" style="margin-bottom: 20px;">
+    <label for="sessionFilter">Filter by Session: </label>
+    <select id="sessionFilter" onchange="filterBySession()" style="padding: 8px; margin-right: 20px;">
+      <option value="all" <%= selected_session.nil? || selected_session == 'all' ? 'selected' : '' %>>All Sessions</option>
+      <% sessions.each_with_index do |session, index| %>
+        <option value="<%= session['id'] %>" <%= selected_session.to_s == session['id'].to_s ? 'selected' : '' %>>
+          Session <%= sessions.length - index %> (<%= session['created_at'] %>)
+        </option>
+      <% end %>
+    </select>
+
     <label for="filterInput">Filter by Function Name: </label>
     <input type="text" id="filterInput" onkeyup="filterTable()" placeholder="Type to filter...">
     <button onclick="clearDatabase()" style="margin-left: 20px; padding: 8px 16px; background-color: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer;">Clear Database</button>
@@ -145,8 +161,8 @@
       <tr>
         <th>Function Name</th>
         <th>Times Called</th>
-        <th>Total Time (ms)</th>
-        <th>Self Time (ms)</th>
+        <th>Total Time (sec)</th>
+        <th>Self Time (sec)</th>
         <th>Details</th>
       </tr>
     </thead>
