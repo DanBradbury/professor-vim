@@ -56,6 +56,8 @@ def process_profile_file(file_path)
   db.execute("INSERT INTO session DEFAULT VALUES")
   session_id = db.last_insert_row_id
 
+  entries_to_insert = []
+
   entry = {
     "function_name": nil,
     "definition": nil,
@@ -69,11 +71,9 @@ def process_profile_file(file_path)
   details = ""
   File.readlines(file_path).each do |line|
     if line.start_with?("FUNCTION") and !line.include?("SORTED ON")
-      function_name = line.gsub!("FUNCTION", "").gsub!(" ", "")
-      entry[:function_name] = function_name
+      entry[:function_name] = line.sub("FUNCTION", "").delete(" ")
     elsif line.include?("Defined:")
-      definition = line.gsub!("Defined:", "").strip
-      entry[:definition] = definition
+      entry[:definition] = line.sub("Defined:", "").strip
     elsif line.start_with?("Called")
       entry[:called] = line.match(/\d+/)[0]
     elsif line.include?("Total time")
@@ -95,9 +95,8 @@ def process_profile_file(file_path)
             defined_filename = entry[:definition].split("\\").last.split(".vim").first
             entry[:function_name].gsub!(is_script_function[0], "#{defined_filename}#")
           end
+          entries_to_insert << [entry[:function_name], entry[:definition], entry[:called], entry[:total_time], entry[:self_time], entry[:details], session_id]
 
-          db.execute("INSERT INTO function_call (name, definition, times_called, total_time, self_time, run_details, session_id)
-                      VALUES (?, ?, ?, ?, ?, ?, ?)", [entry[:function_name], entry[:definition], entry[:called], entry[:total_time], entry[:self_time], entry[:details], session_id])
           entry = {
             "function_name": nil,
             "definition": nil,
@@ -112,5 +111,15 @@ def process_profile_file(file_path)
       end
     end
   end
+  db.execute("BEGIN TRANSACTION")
+  
+  insert_stmt = db.prepare("INSERT INTO function_call (name, definition, times_called, total_time, self_time, run_details, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  
+  entries_to_insert.each do |entry_data|
+    insert_stmt.execute(entry_data)
+  end
+  
+  insert_stmt.close
+  db.execute("COMMIT")
   puts "Done processing #{file_path}"
 end
