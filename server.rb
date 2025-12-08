@@ -70,3 +70,8 @@ post '/upload' do
     "No file uploaded."
   end
 end
+
+post "/clear" do
+  db.execute("DELETE FROM function_call")
+  "Database cleared"
+end
