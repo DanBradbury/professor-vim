@@ -23,12 +23,13 @@ function! StartProfile()
   :profile func *
 endfunction
 
-function! MyQuitFunction()
+function! UploadProfileLog()
+  :profile stop
   call system('curl -F "file=@' . getcwd() . '/profile.log" http://localhost:4567/upload')
 endfunction
 
 call StartProfile()
-autocmd VimLeavePre * call MyQuitFunction()
+autocmd VimLeavePre * call UploadProfileLog()
 ```
 - Run the server (requires ruby to be installed)
 
