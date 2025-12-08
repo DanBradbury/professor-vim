@@ -50,6 +50,13 @@ post '/upload' do
           entry[:details] = details
           details = ""
           if entry[:function_name] != nil
+            # cleanup the function name of <SID>123_ tagging
+            is_script_function = entry[:function_name].match(/\d+_/)
+            unless is_script_function.nil?
+              defined_filename = entry[:definition].split("\\").last.split(".vim").first
+              entry[:function_name].gsub!(is_script_function[0], "#{defined_filename}#")
+            end
+
             db.execute("INSERT INTO function_call (name, definition, times_called, total_time, self_time, run_details)
                         VALUES (?, ?, ?, ?, ?, ?)", [entry[:function_name], entry[:definition], entry[:called], entry[:total_time], entry[:self_time], entry[:details]])
             entry = {
