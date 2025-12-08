@@ -34,6 +34,21 @@
       background-color: #f9f9f9;
       border: 1px solid #ddd;
     }
+    .definition {
+      display: none;
+      margin-top: 10px;
+      padding: 10px;
+      background-color: #f9f9f9;
+      border: 1px solid #ddd;
+    }
+    .function-link {
+      color: #0066cc;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .function-link:hover {
+      color: #0052a3;
+    }
   </style>
   <script>
     function toggleDefinition(id) {
@@ -62,6 +77,42 @@
         }
       }
     }
+    function highlightFunctionReferences() {
+      // Build list of function names and their IDs
+      const functionMap = {};
+      const rows = document.querySelectorAll('tbody tr');
+      rows.forEach(row => {
+        const functionName = row.querySelector('td:first-child').textContent.trim().replace("()", "");
+        const rowId = row.id;
+        if (functionName && rowId) {
+          functionMap[functionName] = rowId;
+        }
+      });
+
+      // Process all run_details pre elements
+      const preElements = document.querySelectorAll('.definition pre');
+      preElements.forEach(pre => {
+        let content = pre.textContent;
+        
+        // Sort function names by length (longest first) to avoid partial matches
+        const sortedNames = Object.keys(functionMap).sort((a, b) => b.length - a.length);
+        
+        sortedNames.forEach(funcName => {
+          // Escape special regex characters
+          const escapedName = funcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const regex = new RegExp(`\\b${escapedName}\\b`, 'g');
+          
+          content = content.replace(regex, match => {
+            return `<a href="#${functionMap[funcName]}" class="function-link">${match}</a>`;
+          });
+        });
+        
+        pre.innerHTML = content;
+      });
+    }
+
+    // Run after page loads
+    window.addEventListener('DOMContentLoaded', highlightFunctionReferences);
   </script>
 </head>
 <body>
@@ -84,7 +135,7 @@
     </thead>
     <tbody>
       <% functions.each do |function| %>
-        <tr id="<%= function['name'].gsub('#', '-').gsub('()', '') %>">
+        <tr id="<%= function['name'].gsub('#', '-').gsub('()', '').strip() %>">
           <td><%= function["name"] %></td>
           <td><%= function["times_called"] %></td>
           <td><%= function["total_time"] %></td>
@@ -93,7 +144,7 @@
             <span class="expandable" onclick="toggleDefinition('definition-<%= function["rowid"] %>')">View Definition</span>
             <div id="definition-<%= function["rowid"] %>" class="definition">
               <code><%= function["definition"] %></code>
-              <pre><%= function["run_details"] %></pre>
+              <pre><%= Rack::Utils.escape_html(function["run_details"]) %></pre>
             </div>
           </td>
         </tr>
