@@ -9,7 +9,7 @@ db.results_as_hash = true
 get "/" do
   # Get all sessions
   sessions = db.execute("SELECT id, created_at FROM session ORDER BY created_at DESC")
-  
+
   # Get results, optionally filtered by session
   session_filter = params[:session]
   if session_filter && session_filter != "all"
@@ -80,7 +80,7 @@ def process_profile_file(file_path)
       entry[:total_time] = line.match(/(\d+\.\d+)/)[0]
     elsif line.include?("Self time")
       entry[:self_time] = line.match(/(\d+\.\d+)/)[0]
-    elsif line.include?("count  total (s)   self (s)")
+    elsif line.include?("total (s)")
       extracting_details = true
       details << line
     elsif extracting_details
@@ -112,13 +112,13 @@ def process_profile_file(file_path)
     end
   end
   db.execute("BEGIN TRANSACTION")
-  
+
   insert_stmt = db.prepare("INSERT INTO function_call (name, definition, times_called, total_time, self_time, run_details, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
-  
+
   entries_to_insert.each do |entry_data|
     insert_stmt.execute(entry_data)
   end
-  
+
   insert_stmt.close
   db.execute("COMMIT")
   puts "Done processing #{file_path}"
