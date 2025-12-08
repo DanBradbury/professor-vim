@@ -4,17 +4,20 @@ Vim Performance Monitor
 ![](screenshots/default_view.png)
 
 **Who's this for?**
-- Vim users who want to know what is causing vim to run slow 
-- Plugin developers
+- Vim users who want to know what is causing vim to run slow.
+- Plugin developers who want to get some hard numbers with minimal work.
 
 ## Design Philosophy
-Lightweight vim profiling with minimal seutp. 
+Lightweight vim profiling tool with minimal seutp. 
 1. Set it and check results later.
 2. Run tool only when needed.
 3. Results are easy to understand filter.
 
-## Getting Started
-- Update your `~/.vimrc`
+## Requirements
+- ruby > 3.2
+
+## Usage
+1. Update your `~/.vimrc` to include the following
 
 ```vim
 function! StartProfile()
@@ -31,9 +34,10 @@ endfunction
 call StartProfile()
 autocmd VimLeavePre * call UploadProfileLog()
 ```
-- Run the server (requires ruby to be installed)
+2. Run the server (requires ruby to be installed)
 
 ```bash
+git clone https://github.com/DanBradbury/professor-vim && cd professor-vim
 bundle install
 ruby server.rb
 ```
