@@ -1,0 +1,43 @@
+#!/usr/bin/env ruby
+require "optparse"
+require_relative "../lib/runner"
+
+options = {vim: "vim", samples: 10, warmups: 1, timeout: 30}
+json = false
+parser = OptionParser.new do |o|
+  o.banner = "Usage: professor bench [NAME ...]\n       professor compare BASE CANDIDATE [NAME ...]"
+  o.on("--samples N", Integer, "Measured rounds (10)") { |n| options[:samples] = n }
+  o.on("--warmups N", Integer, "Discarded rounds (1)") { |n| options[:warmups] = n }
+  o.on("--timeout N", Integer, "Seconds per Vim process (30)") { |n| options[:timeout] = n }
+  o.on("--vim PATH", "Vim executable (vim)") { |path| options[:vim] = path }
+  o.on("--json", "Print raw samples and summaries as JSON") { json = true }
+  o.on("-h", "--help") { puts o; exit }
+end
+
+begin
+  parser.parse!
+  command = ARGV.shift
+  refs = case command
+         when "bench" then []
+         when "compare"
+           raise parser.to_s if ARGV.length < 2
+           ARGV.shift(2)
+         else raise parser.to_s
+         end
+  raise "Samples and timeout must be positive" unless options[:samples].positive? && options[:timeout].positive?
+  raise "Warmups cannot be negative" if options[:warmups].negative?
+  report = Professor::Runner.new(**options).run(refs, ARGV)
+  if json
+    puts JSON.pretty_generate(report)
+  else
+    puts report[:targets].map { |t| [t[:ref], t[:commit]&.slice(0, 12)].compact.join(" ") }.join(" -> ")
+    puts "#{options[:samples]} samples, #{options[:warmups]} warmups per target. Median ± MAD in ms/op"
+    report[:benchmarks].each do |row|
+      times = row[:results].map { |r| format("%10.4f ± %-8.4f", r[:median_ms], r[:mad_ms]) }
+      change = row[:change_pct] ? format("%+7.1f%%", row[:change_pct]) : "     n/a"
+      puts format("%-28s %s", row[:name], times.join(" -> ")) + (refs.empty? ? "" : " #{change}")
+    end
+  end
+rescue OptionParser::ParseError, RuntimeError, SystemCallError => e
+  abort "professor: #{e.message}"
+end
