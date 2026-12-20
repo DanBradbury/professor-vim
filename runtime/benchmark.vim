@@ -5,6 +5,7 @@ let &packpath = escape($HOME, ',')
 let s:result = $PROFESSOR_RESULT
 
 try
+  let g:professor_params = json_decode($PROFESSOR_PARAMS)
   execute 'source ' . fnameescape($PROFESSOR_CASE)
   if exists('*Setup')
     call Setup()

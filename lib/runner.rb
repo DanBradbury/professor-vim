@@ -3,6 +3,7 @@ require "open3"
 require "tmpdir"
 require "time"
 require_relative "profile"
+require_relative "suite"
 
 module Professor
   class Runner
@@ -14,24 +15,21 @@ module Professor
     end
 
     def run(refs, names, budget: nil, output: nil, profile: false)
-      files = Dir.glob("benchmark/*.vim").map { |path| File.expand_path(path) }.to_h { |f| [File.basename(f, ".vim"), f] }
-      raise "No benchmark/*.vim files in #{Dir.pwd}" if files.empty?
-      budget&.validate_cases(files.keys)
-      unknown = names - files.keys
-      raise "Unknown benchmark: #{unknown.join(', ')}. Available: #{files.keys.join(', ')}" unless unknown.empty?
-      files = files.slice(*names) unless names.empty?
+      suite = Suite.new
+      budget&.validate_cases(suite.names)
+      workloads = suite.select(names)
 
       version = capture(@vim, "--version").lines.first(2).map(&:strip)
       Dir.mktmpdir("professor-") do |dir|
         refs = ["WORKTREE"] if refs.empty?
         targets = refs.each_with_index.map { |ref, i| export(ref, dir, i) }
-        results = files.map do |name, file|
-          row = measure(name, file, targets)
-          budget&.check(row) { measure(name, file, targets) }
+        results = workloads.map do |name, workload|
+          row = measure(name, workload, targets)
+          budget&.check(row) { measure(name, workload, targets) }
           if output && (profile || row[:status] == "fail")
             profiles = targets.each_with_index.map do |target, index|
               path = File.join(output, "#{name}-#{index}.profile")
-              sample(file, target[:path], path)
+              sample(workload, target[:path], path)
               Profile.read(path, target[:path])
             end
             row[:functions] = Profile.compare(profiles)
@@ -63,7 +61,7 @@ module Professor
       {ref: ref, commit: sha, path: path}
     end
 
-    def measure(name, file, targets)
+    def measure(name, workload, targets)
       values = targets.map { [] }
       iterations = nil
       (-@warmups...@samples).each do |round|
@@ -72,7 +70,7 @@ module Professor
         order.reverse! if round.odd?
         order.each do |index|
           target = targets[index]
-          result = sample(file, target.fetch(:path))
+          result = sample(workload, target.fetch(:path))
           iterations ||= result.fetch("iterations")
           raise "Iteration count changed" unless iterations == result.fetch("iterations")
           values[index] << result.fetch("ms") unless round.negative?
@@ -82,6 +80,7 @@ module Professor
         end
       end
       row = {name: name, iterations: iterations, results: values.map { |times| summarize(times) }}
+      row[:params] = workload.params unless workload.params.empty?
       if values.size == 2
         base, candidate = row[:results].map { |r| r[:median_ms] }
         row[:change_pct] = base.zero? ? nil : (candidate - base) * 100.0 / base
@@ -101,15 +100,16 @@ module Professor
       {median_ms: center, mad_ms: median(values.map { |x| (x - center).abs }), samples_ms: values}
     end
 
-    def sample(file, project, profile = nil)
+    def sample(workload, project, profile = nil)
       Dir.mktmpdir("vim-sample-") do |dir|
         home = File.join(dir, "home")
         Dir.mkdir(home)
         path = File.join(dir, "result.json")
         env = {"PROFESSOR_RESULT" => path, "HOME" => home, "USERPROFILE" => home, "PATH" => ENV.fetch("PATH"),
                "LANG" => "C", "GIT_CONFIG_NOSYSTEM" => "1", "GIT_TERMINAL_PROMPT" => "0",
-               "PROFESSOR_PROJECT" => project, "PROFESSOR_CASE" => file,
-               "PROFESSOR_SUITE" => File.dirname(file)}
+               "PROFESSOR_PROJECT" => project, "PROFESSOR_CASE" => workload.path,
+               "PROFESSOR_PARAMS" => JSON.generate(workload.params),
+               "PROFESSOR_SUITE" => File.dirname(workload.path)}
         env["PROFESSOR_PROFILE"] = profile if profile
         log = File.join(dir, "vim.log")
         pid = spawn(env, @vim, "-Nu", "NONE", "-U", "NONE", "-i", "NONE", "-n", "-es", "-S", DRIVER,

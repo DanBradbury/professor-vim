@@ -34,7 +34,7 @@ professor --help
 
 ### Write a benchmark
 
-Each `benchmark/*.vim` file defines one case named after the file. For example, save this as `benchmark/startup.vim` and substitute your entry point and command.
+By default each `benchmark/*.vim` file defines one case named after the file. For example, save this as `benchmark/startup.vim` and substitute your entry point and command.
 
 ```vim
 function! Setup() abort
@@ -63,6 +63,20 @@ By default each target runs one discarded warmup and ten measured samples per ca
 The table shows median milliseconds per operation and median absolute deviation (MAD), a measure of spread. Positive change means slower. `--json` includes raw samples in round order, Vim version, platform, resolved commit IDs, and summaries in target order. `change_pct` compares medians and is null for a zero baseline. `paired_delta_ms` is the median of candidate minus base within each round. Timing differences are informational. Compare a revision against itself to estimate noise.
 
 Run the CLI tests with `ruby -e 'Dir["test/*_test.rb"].each { |f| require_relative f }'` from Professor Vim's root (requires Minitest).
+
+### Run one script with several inputs
+
+Optionally add `benchmark/cases.yml`. Each top-level key names a benchmark script without the extension. Its entries replace the default case for that script. Other scripts keep their single-case behavior.
+
+```yaml
+startup:
+  small: {plugins: 10}
+  large: {plugins: 500}
+```
+
+In `benchmark/startup.vim`, read `g:professor_params.plugins` during setup. Professor sets this dictionary before sourcing the file in each fresh Vim, including warmups, retries and profiling. Unlisted scripts get an empty dictionary.
+
+Run `professor bench startup` for both sizes or `professor bench large` for one. Use unique case names across scripts and groups. Budgets, history and profile filenames use these names. JSON rows include nonempty `params`. Keep case names stable when consolidating existing scripts to preserve history.
 
 ## Check regressions and keep history
 
