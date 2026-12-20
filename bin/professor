@@ -2,14 +2,25 @@
 require "optparse"
 require_relative "../lib/runner"
 
-options = {vim: "vim", samples: 10, warmups: 1, timeout: 30}
+require_relative "../lib/budget"
+require_relative "../lib/report"
+
+options = {vim: "vim", timeout: 30}
+check = profile = advisory = false
+config = "professor.yml"
+output = nil
 json = false
 parser = OptionParser.new do |o|
-  o.banner = "Usage: professor bench [NAME ...]\n       professor compare BASE CANDIDATE [NAME ...]"
+  o.banner = "Usage: professor bench [NAME ...]\n       professor compare BASE CANDIDATE [NAME ...]\n       professor report RESULT.json ..."
   o.on("--samples N", Integer, "Measured rounds (10)") { |n| options[:samples] = n }
   o.on("--warmups N", Integer, "Discarded rounds (1)") { |n| options[:warmups] = n }
   o.on("--timeout N", Integer, "Seconds per Vim process (30)") { |n| options[:timeout] = n }
   o.on("--vim PATH", "Vim executable (vim)") { |path| options[:vim] = path }
+  o.on("--check", "Check and confirm budget violations") { check = true }
+  o.on("--advisory", "Run checks without failing on timing") { advisory = check = true }
+  o.on("--config PATH", "Budget file (professor.yml)") { |path| config = path }
+  o.on("--output DIR", "Save results, summary and HTML history") { |path| output = File.expand_path(path) }
+  o.on("--profile", "Profile all cases separately") { profile = true }
   o.on("--json", "Print raw samples and summaries as JSON") { json = true }
   o.on("-h", "--help") { puts o; exit }
 end
@@ -17,6 +28,10 @@ end
 begin
   parser.parse!
   command = ARGV.shift
+  if command == "report"
+    puts Professor::Report.load(ARGV).html
+    exit
+  end
   refs = case command
          when "bench" then []
          when "compare"
@@ -24,9 +39,15 @@ begin
            ARGV.shift(2)
          else raise parser.to_s
          end
+  raise "--check needs compare BASE CANDIDATE" if check && refs.empty?
+  budget = Professor::Budget.new(config) if check
+  options = {samples: 10, warmups: 1}.merge(budget&.options || {}).merge(options)
+  output ||= File.expand_path("professor-results") if check || profile
+  FileUtils.mkdir_p(output) if output
   raise "Samples and timeout must be positive" unless options[:samples].positive? && options[:timeout].positive?
   raise "Warmups cannot be negative" if options[:warmups].negative?
-  report = Professor::Runner.new(**options).run(refs, ARGV)
+  report = Professor::Runner.new(**options).run(refs, ARGV, budget: budget, output: output, profile: profile)
+  Professor::Report.save(report, output) if output
   if json
     puts JSON.pretty_generate(report)
   else
@@ -35,9 +56,10 @@ begin
     report[:benchmarks].each do |row|
       times = row[:results].map { |r| format("%10.4f ± %-8.4f", r[:median_ms], r[:mad_ms]) }
       change = row[:change_pct] ? format("%+7.1f%%", row[:change_pct]) : "     n/a"
-      puts format("%-28s %s", row[:name], times.join(" -> ")) + (refs.empty? ? "" : " #{change}")
+      puts format("%-28s %s", row[:name], times.join(" -> ")) + (refs.empty? ? "" : " #{change}") + " #{row[:status]}"
     end
   end
-rescue OptionParser::ParseError, RuntimeError, SystemCallError => e
+  exit 2 if check && !advisory && report[:benchmarks].any? { |row| row[:status] == "fail" }
+rescue JSON::ParserError, OptionParser::ParseError, RuntimeError, SystemCallError => e
   abort "professor: #{e.message}"
 end

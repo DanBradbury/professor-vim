@@ -1,0 +1,51 @@
+name: Professor Vim
+description: Compare Vim plugin revisions, check budgets and publish timing reports
+inputs:
+  base:
+    description: Base commit available in the checkout
+    required: true
+  candidate:
+    description: Candidate commit available in the checkout
+    default: HEAD
+  mode:
+    description: advisory or check
+    default: advisory
+  profile:
+    description: Profile every case in a separate Vim process
+    default: 'false'
+  vim:
+    description: Vim executable
+    default: vim
+runs:
+  using: composite
+  steps:
+    - name: Measure and check
+      shell: bash
+      env:
+        BASE_REV: ${{ inputs.base }}
+        TARGET_REV: ${{ inputs.candidate }}
+        MODE: ${{ inputs.mode }}
+        PROFILE_ALL: ${{ inputs.profile }}
+        VIM_BIN: ${{ inputs.vim }}
+      run: |
+        case "$MODE" in
+          advisory|check) ;;
+          *) echo "Expected advisory or check"; exit 1 ;;
+        esac
+        flags=("--$MODE")
+        if [[ "$PROFILE_ALL" == true ]]; then flags+=(--profile); fi
+        "$GITHUB_ACTION_PATH/bin/professor" compare "${flags[@]}" --vim "$VIM_BIN" \
+          --output "$RUNNER_TEMP/professor-results" -- "$BASE_REV" "$TARGET_REV"
+    - name: Publish summary
+      if: always()
+      shell: bash
+      run: |
+        summary="$RUNNER_TEMP/professor-results/summary.md"
+        if [[ -f "$summary" ]]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
+    - name: Upload timings and profiles
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: professor-vim-${{ github.job }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/professor-results
+        if-no-files-found: warn

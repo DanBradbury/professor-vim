@@ -13,6 +13,10 @@ try
   if type(s:count) != v:t_number || s:count < 1
     throw 'g:professor_iterations must be a positive integer'
   endif
+  if !empty($PROFESSOR_PROFILE)
+    execute 'profile start ' . escape($PROFESSOR_PROFILE, '|')
+    profile func *
+  endif
   if s:count == 1
     let s:start = reltime()
     call Benchmark()
@@ -23,6 +27,9 @@ try
       call Benchmark()
     endfor
     let s:elapsed = reltime(s:start)
+  endif
+  if !empty($PROFESSOR_PROFILE)
+    profile stop
   endif
   call Verify()
   if !empty(v:errors)

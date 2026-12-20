@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Professor Vim · Benchmarks</title>
+<style>
+body{background:#101923;color:#e7edf4;font:16px/1.55 system-ui;margin:4vw auto;padding:0 4vw;max-width:1100px}
+h1,h2{line-height:1.2}h1{font-size:2.3rem}h2{margin-top:2rem}
+p,small,th{color:#afc3d6}strong,.pass{color:#6ddbc5}.fail{color:#ff998e}.noisy{color:#ffcf7d}
+details,section{border-top:1px solid #354758;padding:1rem 0;overflow:auto}
+summary{cursor:pointer;font-weight:600}table{width:100%;border-collapse:collapse;font:14px/1.5 ui-monospace,monospace}
+th,td{text-align:right;white-space:nowrap;padding:.55rem;border-bottom:1px solid #283b4e}
+th:first-child,td:first-child{text-align:left}meter{width:8rem;accent-color:#6ddbc5}
+</style></head><body>
+<strong>PROFESSOR VIM</strong>
+<h1>Benchmark history</h1>
+<p>Median time per operation in milliseconds. Open a run for raw samples, confirmations and function costs. Compare runs from the same machine and Vim build.</p>
+<% if @runs.size > 1 %>
+<section><table><thead><tr><th>Case</th><% @runs.each do |run| %><th><%= h(label(run[:targets].last)) %><br><small><%= h(run[:created_at].to_s[0,16]) %></small></th><% end %></tr></thead>
+<tbody>
+<% @runs.flat_map { |r| r[:benchmarks].map { |b| b[:name] } }.uniq.sort.each do |name| %>
+<% values = @runs.map { |run| run[:benchmarks].find { |b| b[:name] == name }&.dig(:results, -1, :median_ms) } %>
+<tr><td><%= h(name) %></td><% values.each do |v| %><td><% if v %><%= format("%.4f", v) %><br><meter min="0" max="<%= [values.compact.max, 0.000001].max %>" value="<%= Float(v) %>"></meter><% else %>—<% end %></td><% end %></tr>
+<% end %>
+</tbody></table></section>
+<% end %>
+<% @runs.reverse_each do |run| %>
+<details <%= "open" if run.equal?(@latest) %>><summary><%= h(run[:targets].map { |t| label(t) }.join(" → ")) %> · <%= h(run[:created_at]) %></summary>
+<p><%= h(run[:vim].join(" · ")) %> · <%= h(run[:samples]) %> samples</p>
+<% run[:benchmarks].each do |row| %>
+<details><summary><span class="<%= h(row[:status]) %>"><%= h(row[:status]) %></span> <%= h(row[:name]) %> · <%= row[:results].map { |r| format("%.4f", r[:median_ms]) }.join(" → ") %> ms · <%= change(row) %></summary>
+<% if row[:limits] %><p>Budget · <%= h(row[:limits].map { |k,v| "#{k} = #{v}" }.join(", ")) %></p><% end %>
+<% [row, row[:retry]].compact.each_with_index do |attempt, index| %>
+<p><%= index.zero? ? "Initial" : "Confirmation" %> · <%= h(attempt[:reasons]&.join(", ")) %></p>
+<% attempt[:results].each_with_index do |result, i| %>
+<p><strong><%= h(label(run[:targets][i])) %></strong> · MAD <%= format("%.4f", result[:mad_ms]) %> · <%= h(result[:samples_ms].join(", ")) %></p>
+<% end %><% end %>
+<% if row[:functions] %>
+<p>Separate profile · self time per batch of <%= h(row[:iterations]) %> operations</p>
+<table><tr><th>Function</th><% run[:targets].each do |t| %><th><%= h(label(t)) %> · calls / ms</th><% end %><th>Δ ms</th></tr>
+<% row[:functions].each do |f| %><tr><td><%= h(f[:name]) %></td>
+<% f[:results].each do |s| %><td><%= h(s[:calls]) %> / <%= format("%.4f", s[:self_ms]) %></td><% end %><td><%= format("%+.4f", f[:delta_ms]) %></td></tr><% end %>
+</table><% end %></details>
+<% end %></details>
+<% end %></body></html>

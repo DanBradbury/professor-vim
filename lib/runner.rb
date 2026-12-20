@@ -1,6 +1,8 @@
 require "json"
 require "open3"
 require "tmpdir"
+require "time"
+require_relative "profile"
 
 module Professor
   class Runner
@@ -11,9 +13,10 @@ module Professor
       @samples, @warmups, @timeout = samples, warmups, timeout
     end
 
-    def run(refs, names)
+    def run(refs, names, budget: nil, output: nil, profile: false)
       files = Dir.glob("benchmark/*.vim").map { |path| File.expand_path(path) }.to_h { |f| [File.basename(f, ".vim"), f] }
       raise "No benchmark/*.vim files in #{Dir.pwd}" if files.empty?
+      budget&.validate_cases(files.keys)
       unknown = names - files.keys
       raise "Unknown benchmark: #{unknown.join(', ')}. Available: #{files.keys.join(', ')}" unless unknown.empty?
       files = files.slice(*names) unless names.empty?
@@ -22,8 +25,20 @@ module Professor
       Dir.mktmpdir("professor-") do |dir|
         refs = ["WORKTREE"] if refs.empty?
         targets = refs.each_with_index.map { |ref, i| export(ref, dir, i) }
-        results = files.map { |name, file| measure(name, file, targets) }
-        {vim: version, platform: RUBY_PLATFORM, samples: @samples, warmups: @warmups,
+        results = files.map do |name, file|
+          row = measure(name, file, targets)
+          budget&.check(row) { measure(name, file, targets) }
+          if output && (profile || row[:status] == "fail")
+            profiles = targets.each_with_index.map do |target, index|
+              path = File.join(output, "#{name}-#{index}.profile")
+              sample(file, target[:path], path)
+              Profile.read(path, target[:path])
+            end
+            row[:functions] = Profile.compare(profiles)
+          end
+          row
+        end
+        {created_at: Time.now.utc.iso8601(6), vim: version, platform: RUBY_PLATFORM, samples: @samples, warmups: @warmups,
          targets: targets.map { |t| t.except(:path) }, benchmarks: results}
       end
     end
@@ -86,7 +101,7 @@ module Professor
       {median_ms: center, mad_ms: median(values.map { |x| (x - center).abs }), samples_ms: values}
     end
 
-    def sample(file, project)
+    def sample(file, project, profile = nil)
       Dir.mktmpdir("vim-sample-") do |dir|
         home = File.join(dir, "home")
         Dir.mkdir(home)
@@ -95,6 +110,7 @@ module Professor
                "LANG" => "C", "GIT_CONFIG_NOSYSTEM" => "1", "GIT_TERMINAL_PROMPT" => "0",
                "PROFESSOR_PROJECT" => project, "PROFESSOR_CASE" => file,
                "PROFESSOR_SUITE" => File.dirname(file)}
+        env["PROFESSOR_PROFILE"] = profile if profile
         log = File.join(dir, "vim.log")
         pid = spawn(env, @vim, "-Nu", "NONE", "-U", "NONE", "-i", "NONE", "-n", "-es", "-S", DRIVER,
                     unsetenv_others: true, chdir: home, pgroup: true, in: File::NULL, out: log, err: [:child, :out])

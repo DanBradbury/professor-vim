@@ -62,7 +62,61 @@ By default each target runs one discarded warmup and ten measured samples per ca
 
 The table shows median milliseconds per operation and median absolute deviation (MAD), a measure of spread. Positive change means slower. `--json` includes raw samples in round order, Vim version, platform, resolved commit IDs, and summaries in target order. `change_pct` compares medians and is null for a zero baseline. `paired_delta_ms` is the median of candidate minus base within each round. Timing differences are informational. Compare a revision against itself to estimate noise.
 
-Run the CLI tests with `ruby test/runner_test.rb` from Professor Vim's root (requires Minitest).
+Run the CLI tests with `ruby -e 'Dir["test/*_test.rb"].each { |f| require_relative f }'` from Professor Vim's root (requires Minitest).
+
+## Check regressions and keep history
+
+Add `professor.yml` at the plugin root. Limits use milliseconds per operation.
+
+```yaml
+samples: 20
+warmups: 2
+defaults:
+  regression_pct: 15
+  minimum_delta_ms: 1
+benchmarks:
+  startup:
+    max_ms: 10
+```
+
+```sh
+professor compare HEAD WORKTREE --advisory
+professor compare main HEAD --check --profile
+professor report professor-results/history/*.json > history.html
+```
+
+Both modes compare paired rounds. The candidate median must exceed the base median by more than both the percentage and minimum time limits. At least 75% of pairs must also exceed that same time difference. Independently, a candidate median above `max_ms` violates an absolute budget. A suspected violation triggers one new batch. A repeated violation of the same kind fails. An unconfirmed result is marked noisy. This is a consistency heuristic. Calibrate on repeated comparisons of unchanged code before enforcing. CLI sample and warmup counts override YAML.
+
+Both modes write reports before returning. `--check` exits 2 on confirmed regressions. `--advisory` exits 0 for timing differences. Broken benchmarks and configuration errors fail either mode. Use `--config PATH` to select another budget file.
+
+Checks automatically profile confirmed regressions in separate Vim processes with `+profile`. Use `--profile` for all cases. Function self times and call counts cover the full batch. They exclude fixture setup and verification. Raw profiles include source text and local paths. Review them before sharing.
+
+`--output DIR` writes results.json, summary.md, index.html and timestamped history/*.json files. Checks and profiling default to professor-results. Reuse one directory per project and environment. Open index.html offline or set `PROFESSOR_HISTORY` to an absolute history folder and visit /benchmarks on the existing server. To combine CI runs, download artifacts into separate folders and pass their results.json paths to `professor report`. CI artifacts are per run.
+
+## GitHub Actions
+
+Check out full history with read-only permissions and credentials disabled. Provide Ruby 3.3+, Git, tar and a suitable Vim with profiling on PATH. The composite action uses only the CLI and uploads a summary, timings and diagnostic profiles. Replace the placeholder with a published Professor Vim commit.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: DanBradbury/professor-vim@COMMIT_SHA
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          candidate: ${{ github.event.pull_request.head.sha }}
+          mode: advisory
+```
+
+Use `mode: check` to enforce budgets or `profile: 'true'` for full profiling. The checkout supplies both the benchmark scripts and budget. Run only on isolated runners without secrets. Never use a privileged pull_request_target workflow to execute pull request code.
 
 ## Profile an interactive session
 1. Update your `~/.vimrc` to include the following

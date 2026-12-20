@@ -1,6 +1,14 @@
 require "sqlite3"
 require "./setup_db"
 require "sinatra"
+require_relative "lib/report"
+
+get "/benchmarks" do
+  dir = ENV.fetch("PROFESSOR_HISTORY", "professor-results/history")
+  files = Dir.glob("*.json", base: dir).map { |f| File.join(dir, f) }
+  halt 200, "No benchmark history yet. Run professor compare with --output professor-results." if files.empty?
+  Professor::Report.load(files).html
+end
 
 DB_FILE = "performance.db"
 db = SQLite3::Database.new(DB_FILE)
