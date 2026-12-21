@@ -9,7 +9,7 @@ gem "rackup", "~> 2.2"
 gem "puma", "~> 7.0"
 
 group :test do
-  gem "minitest", "~> 5.25"
+  gem "minitest", "~> 6.1"
   gem "rack-test", "~> 2.2"
   gem "bundler-audit", "~> 0.9"
 end
