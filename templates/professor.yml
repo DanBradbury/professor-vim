@@ -1,0 +1,5 @@
+samples: 10
+warmups: 1
+defaults:
+  regression_pct: 15
+  minimum_delta_ms: 1

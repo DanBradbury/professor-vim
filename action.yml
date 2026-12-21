@@ -1,25 +1,95 @@
 name: Professor Vim
-description: Compare Vim plugin revisions, check budgets and publish timing reports
+description: Compare two Vim plugin revisions and publish timings, budget checks and profiles
 inputs:
   base:
-    description: Base commit available in the checkout
+    description: Base revision available in the checkout
     required: true
   candidate:
-    description: Candidate commit available in the checkout
+    description: Candidate revision
     default: HEAD
   mode:
-    description: advisory or check
+    description: advisory reports regressions, check or enforce also fails the step
     default: advisory
   profile:
-    description: Profile every case in a separate Vim process
+    description: Profile every case separately (true or false)
     default: 'false'
   vim:
-    description: Vim executable
+    description: Vim executable on PATH or an absolute path
     default: vim
+  setup:
+    description: Set up Ruby and install vim-nox if needed on hosted Ubuntu (true or false)
+    default: 'true'
+  config:
+    description: Optional budget file, otherwise use professor.yml or built-in defaults
+    default: ''
+  history:
+    description: Number of previous runs to retrieve (0 disables history, maximum 50)
+    default: '20'
+  retention-days:
+    description: GitHub artifact retention in days (0 uses the repository default)
+    default: '0'
+  runner-label:
+    description: Optional stable hardware or matrix label for grouping history
+    default: ''
+outputs:
+  outcome:
+    description: pass, regression or error
+    value: ${{ steps.measure.outputs.outcome || 'error' }}
+  results:
+    description: Absolute path to results.json
+    value: ${{ steps.measure.outputs.results }}
+  artifact-url:
+    description: Link to the downloadable report and profiles
+    value: ${{ steps.upload.outputs.artifact-url }}
 runs:
   using: composite
   steps:
+    - name: Validate inputs and checkout
+      id: prepare
+      shell: bash
+      env:
+        BASE_REV: ${{ inputs.base }}
+        TARGET_REV: ${{ inputs.candidate }}
+        MODE: ${{ inputs.mode }}
+        PROFILE_ALL: ${{ inputs.profile }}
+        SETUP: ${{ inputs.setup }}
+        HISTORY: ${{ inputs.history }}
+        RETENTION: ${{ inputs.retention-days }}
+        PROFESSOR_RUNNER: ${{ inputs.runner-label }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/prepare.sh"
+    - name: Set up Ruby
+      if: inputs.setup == 'true'
+      uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: '3.3'
+        bundler: none
+    - name: Check tools and set up Vim
+      shell: bash
+      env:
+        VIM_BIN: ${{ inputs.vim }}
+        SETUP: ${{ inputs.setup }}
+      run: |
+        command -v ruby >/dev/null || { echo "::error::Install Ruby 3.3+ or enable setup"; exit 1; }
+        if [[ "$VIM_BIN" == vim && "$SETUP" == true && "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+          if ! vim --version | grep -w '+profile' >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y vim-nox
+            echo "PROFESSOR_VIM=/usr/bin/vim.nox" >> "$GITHUB_ENV"
+          fi
+        fi
+    - name: Read previous timing artifacts
+      if: inputs.history != '0'
+      shell: bash
+      env:
+        HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id || github.repository_id }}
+        GH_TOKEN: ${{ github.token }}
+        HISTORY_NAME: ${{ steps.prepare.outputs.history-name }}
+        HISTORY: ${{ inputs.history }}
+        PRIOR: ${{ steps.prepare.outputs.prior }}
+      run: |
+        python3 -I "$GITHUB_ACTION_PATH/scripts/restore.py" || echo "::warning::History unavailable. Check actions: read, gh and Python 3."
     - name: Measure and check
+      id: measure
       shell: bash
       env:
         BASE_REV: ${{ inputs.base }}
@@ -27,25 +97,30 @@ runs:
         MODE: ${{ inputs.mode }}
         PROFILE_ALL: ${{ inputs.profile }}
         VIM_BIN: ${{ inputs.vim }}
-      run: |
-        case "$MODE" in
-          advisory|check) ;;
-          *) echo "Expected advisory or check"; exit 1 ;;
-        esac
-        flags=("--$MODE")
-        if [[ "$PROFILE_ALL" == true ]]; then flags+=(--profile); fi
-        "$GITHUB_ACTION_PATH/bin/professor" compare "${flags[@]}" --vim "$VIM_BIN" \
-          --output "$RUNNER_TEMP/professor-results" -- "$BASE_REV" "$TARGET_REV"
-    - name: Publish summary
-      if: always()
+        BUDGET: ${{ inputs.config }}
+        PROFESSOR_RUNNER: ${{ inputs.runner-label }}
+        PROFESSOR_PRIOR: ${{ steps.prepare.outputs.prior }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/measure.sh"
+    - name: Upload timings and profiles
+      id: upload
+      if: always() && steps.measure.outputs.results != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: professor-vim-${{ github.job }}-${{ steps.prepare.outputs.key }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/professor-results
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: error
+    - name: Save candidate medians for subsequent runs
+      if: always() && inputs.history != '0' && steps.measure.outputs.results != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.prepare.outputs.history-name }}
+        path: ${{ runner.temp }}/professor-results/trend.json
+        retention-days: ${{ inputs.retention-days }}
+        overwrite: true
+    - name: Apply budget outcome after publishing
+      if: always() && steps.measure.outputs.outcome == 'regression' && inputs.mode != 'advisory'
       shell: bash
       run: |
-        summary="$RUNNER_TEMP/professor-results/summary.md"
-        if [[ -f "$summary" ]]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
-    - name: Upload timings and profiles
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: professor-vim-${{ github.job }}-${{ github.run_attempt }}
-        path: ${{ runner.temp }}/professor-results
-        if-no-files-found: warn
+        echo "::error::Confirmed performance regression. See the job summary and profiles."
+        exit 2

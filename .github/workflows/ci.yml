@@ -1,0 +1,63 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        ruby: ['3.3', '4.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - run: sudo apt-get update -qq && sudo apt-get install -y vim-nox
+      - run: bundle exec ruby -e 'Dir["test/**/*_test.rb"].each { |f| require_relative f }'
+      - run: python3 -m unittest discover -s test -p '*_test.py'
+      - run: shellcheck scripts/*.sh test/fixture.sh
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/*.yml templates/performance.yml
+
+  regression:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        mode: [advisory, check]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: professor
+          persist-credentials: false
+      - run: bash professor/test/fixture.sh
+      - id: compare
+        uses: ./professor
+        continue-on-error: true
+        with:
+          base: HEAD^
+          mode: ${{ matrix.mode }}
+          runner-label: ${{ matrix.mode }}
+          retention-days: '7'
+      - name: Assert publication, confirmation and gate
+        if: always()
+        env:
+          EXPECTED: ${{ matrix.mode == 'check' && 'failure' || 'success' }}
+          ACTUAL: ${{ steps.compare.outcome }}
+          RESULT: ${{ steps.compare.outputs.outcome }}
+          URL: ${{ steps.compare.outputs.artifact-url }}
+          JSON_PATH: ${{ steps.compare.outputs.results }}
+        run: |
+          test "$ACTUAL" = "$EXPECTED"
+          test "$RESULT" = regression
+          test -n "$URL"
+          jq -e '.benchmarks[0] | .status == "fail" and .retry.reasons == ["relative regression"] and (.functions | length > 0)' "$JSON_PATH"
+          for file in index.html summary.md trend.json load-0.profile load-1.profile; do
+            test -s "$RUNNER_TEMP/professor-results/$file"
+          done

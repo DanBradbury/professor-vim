@@ -1,5 +1,7 @@
 #!/usr/bin/env ruby
+abort "Professor Vim requires Ruby 3.3 or newer" if (RUBY_VERSION.split(".").map(&:to_i) <=> [3, 3]) < 0
 require "optparse"
+require_relative "../lib/init"
 require_relative "../lib/runner"
 
 require_relative "../lib/budget"
@@ -7,17 +9,26 @@ require_relative "../lib/report"
 
 options = {vim: "vim", timeout: 30}
 check = profile = advisory = false
-config = "professor.yml"
+config = nil
+workflow = false
 output = nil
 json = false
 parser = OptionParser.new do |o|
-  o.banner = "Usage: professor bench [NAME ...]\n       professor compare BASE CANDIDATE [NAME ...]\n       professor report RESULT.json ..."
+  o.banner = "Usage: professor init [--workflow]\n       professor bench [NAME ...]\n       professor compare BASE CANDIDATE [NAME ...]\n       professor report RESULT.json ..."
+  o.on("--workflow", "Include GitHub Actions with init") { workflow = true }
+  o.on("--version", "Show Professor Vim version") { puts "1.0.0-rc.1"; exit }
   o.on("--samples N", Integer, "Measured rounds (10)") { |n| options[:samples] = n }
   o.on("--warmups N", Integer, "Discarded rounds (1)") { |n| options[:warmups] = n }
   o.on("--timeout N", Integer, "Seconds per Vim process (30)") { |n| options[:timeout] = n }
   o.on("--vim PATH", "Vim executable (vim)") { |path| options[:vim] = path }
-  o.on("--check", "Check and confirm budget violations") { check = true }
-  o.on("--advisory", "Run checks without failing on timing") { advisory = check = true }
+  o.on("--check", "Check and confirm budget violations") do
+    raise "Choose --check or --advisory" if advisory
+    check = true
+  end
+  o.on("--advisory", "Run checks without failing on timing") do
+    raise "Choose --check or --advisory" if check && !advisory
+    advisory = check = true
+  end
   o.on("--config PATH", "Budget file (professor.yml)") { |path| config = path }
   o.on("--output DIR", "Save results, summary and HTML history") { |path| output = File.expand_path(path) }
   o.on("--profile", "Profile all cases separately") { profile = true }
@@ -28,6 +39,12 @@ end
 begin
   parser.parse!
   command = ARGV.shift
+  if command == "init"
+    raise parser.to_s unless ARGV.empty?
+    Professor::Init.run(workflow)
+    exit
+  end
+  raise "--workflow needs init" if workflow
   if command == "report"
     puts Professor::Report.load(ARGV).html
     exit
@@ -40,6 +57,7 @@ begin
          else raise parser.to_s
          end
   raise "--check needs compare BASE CANDIDATE" if check && refs.empty?
+  config ||= "professor.yml" if File.exist?("professor.yml")
   budget = Professor::Budget.new(config) if check
   options = {samples: 10, warmups: 1}.merge(budget&.options || {}).merge(options)
   output ||= File.expand_path("professor-results") if check || profile

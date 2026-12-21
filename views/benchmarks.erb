@@ -5,26 +5,39 @@
 <style>
 body{background:#101923;color:#e7edf4;font:16px/1.55 system-ui;margin:4vw auto;padding:0 4vw;max-width:1100px}
 h1,h2{line-height:1.2}h1{font-size:2.3rem}h2{margin-top:2rem}
-p,small,th{color:#afc3d6}strong,.pass{color:#6ddbc5}.fail{color:#ff998e}.noisy{color:#ffcf7d}
+a{color:#8fcbff}p,small,th{color:#afc3d6}strong,.pass{color:#6ddbc5}.fail{color:#ff998e}.noisy{color:#ffcf7d}
 details,section{border-top:1px solid #354758;padding:1rem 0;overflow:auto}
-summary{cursor:pointer;font-weight:600}table{width:100%;border-collapse:collapse;font:14px/1.5 ui-monospace,monospace}
+svg{vertical-align:middle;margin:0 1rem}summary{cursor:pointer;font-weight:600}table{width:100%;border-collapse:collapse;font:14px/1.5 ui-monospace,monospace}
 th,td{text-align:right;white-space:nowrap;padding:.55rem;border-bottom:1px solid #283b4e}
 th:first-child,td:first-child{text-align:left}meter{width:8rem;accent-color:#6ddbc5}
 </style></head><body>
 <strong>PROFESSOR VIM</strong>
 <h1>Benchmark history</h1>
 <p>Median time per operation in milliseconds. Open a run for raw samples, confirmations and function costs. Compare runs from the same machine and Vim build.</p>
-<% if @runs.size > 1 %>
-<section><table><thead><tr><th>Case</th><% @runs.each do |run| %><th><%= h(label(run[:targets].last)) %><br><small><%= h(run[:created_at].to_s[0,16]) %></small></th><% end %></tr></thead>
-<tbody>
-<% @runs.flat_map { |r| r[:benchmarks].map { |b| b[:name] } }.uniq.sort.each do |name| %>
-<% values = @runs.map { |run| run[:benchmarks].find { |b| b[:name] == name }&.dig(:results, -1, :median_ms) } %>
-<tr><td><%= h(name) %></td><% values.each do |v| %><td><% if v %><%= format("%.4f", v) %><br><meter min="0" max="<%= [values.compact.max, 0.000001].max %>" value="<%= Float(v) %>"></meter><% else %>—<% end %></td><% end %></tr>
+<h2>Candidate trends</h2>
+<p>Each series uses the same branch, workload, settings and runner class. The baseline is the median of the first three retained runs. Three consecutive readings over both limits flag a sustained slowdown. History never fails a build.</p>
+<% @trends.sort_by { |trend| trend[:latest][:at].to_s }.reverse_each do |trend| %>
+<% points, latest, base, since = trend.values_at(:points, :latest, :base, :since) %>
+<details <%= "open" if since %>>
+<summary><%= h(latest[:name]) %> · <%= h(latest[:branch] || "local") %> · <%= points.size %> <%= points.size == 1 ? "run" : "runs" %> · <%= format("%.4f", latest[:ms]) %> ms
+<% if base %> · baseline <%= format("%.4f", base) %> ms <%= format("(%+.1f%%)", trend[:change]) if trend[:change] %><% end %>
+<% if points.size > 1 %>
+<svg viewBox="0 0 120 30" width="120" height="30" role="img" aria-label="Candidate medians, oldest to newest"><polyline fill="none" stroke="#6ddbc5" stroke-width="2" points="<%= sparkline(points) %>"/></svg>
 <% end %>
-</tbody></table></section>
+<% if since %><span class="noisy">Sustained slowdown since <%= h(label(since)) %></span><% end %></summary>
+<p><%= h(latest[:runner]) %> · <%= h(latest[:vim]) %> · <%= latest[:suite] ? "series " + h(latest[:series][0, 10]) : "legacy data, no baseline" %></p>
+<table><tr><th>UTC</th><th>Candidate</th><th>Check</th><th>Median (ms)</th><th>Trend</th></tr>
+<% peak = [points.map { |p| p[:ms] }.max, 0.000001].max %>
+<% points.each do |point| %>
+<tr><td><%= h(point[:at].to_s[0, 19]) %></td><td><%= links(point) %></td>
+<td class="<%= h(point[:status]) %>"><%= h(point[:status]) %></td>
+<td><%= format("%.4f", point[:ms]) %></td><td><meter min="0" max="<%= Float(peak) %>" value="<%= Float(point[:ms]) %>"></meter></td></tr>
+<% end %></table></details>
 <% end %>
+<h2>Run details</h2>
 <% @runs.reverse_each do |run| %>
 <details <%= "open" if run.equal?(@latest) %>><summary><%= h(run[:targets].map { |t| label(t) }.join(" → ")) %> · <%= h(run[:created_at]) %></summary>
+<p><%= links(History.points(run).first) %> · <%= h(run.dig(:context, :branch)) %></p>
 <p><%= h(run[:vim].join(" · ")) %> · <%= h(run[:samples]) %> samples</p>
 <% run[:benchmarks].each do |row| %>
 <details><summary><span class="<%= h(row[:status]) %>"><%= h(row[:status]) %></span> <%= h(row[:name]) %> · <%= row[:results].map { |r| format("%.4f", r[:median_ms]) }.join(" → ") %> ms · <%= change(row) %></summary>

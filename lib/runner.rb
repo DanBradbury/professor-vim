@@ -4,6 +4,7 @@ require "tmpdir"
 require "time"
 require_relative "profile"
 require_relative "suite"
+require_relative "context"
 
 module Professor
   class Runner
@@ -19,7 +20,8 @@ module Professor
       budget&.validate_cases(suite.names)
       workloads = suite.select(names)
 
-      version = capture(@vim, "--version").lines.first(2).map(&:strip)
+      version = vim_version(profile || budget)
+      context = Context.capture
       Dir.mktmpdir("professor-") do |dir|
         refs = ["WORKTREE"] if refs.empty?
         targets = refs.each_with_index.map { |ref, i| export(ref, dir, i) }
@@ -36,12 +38,24 @@ module Professor
           end
           row
         end
-        {created_at: Time.now.utc.iso8601(6), vim: version, platform: RUBY_PLATFORM, samples: @samples, warmups: @warmups,
+        {created_at: Time.now.utc.iso8601(6), vim: version, context: context, platform: RUBY_PLATFORM, samples: @samples, warmups: @warmups,
          targets: targets.map { |t| t.except(:path) }, benchmarks: results}
       end
     end
 
     private
+
+    def vim_version(profiling)
+      info = capture(@vim, "--version")
+      raise "Expected mainline Vim (--vim PATH)" unless info.start_with?("VIM - Vi IMproved")
+      features = %w[+reltime +float +eval]
+      features << "+profile" if profiling
+      missing = features - info.split
+      raise "Vim lacks #{missing.join(', ')}. Install vim-nox or a huge Vim build." unless missing.empty?
+      info.lines.grep(/^(VIM - |Included patches:|.* version - )/).map(&:strip)
+    rescue Errno::ENOENT
+      raise "Vim executable #{@vim.inspect} not found. Install Vim or use --vim PATH."
+    end
 
     def capture(*args)
       out, err, status = Open3.capture3(*args)
@@ -52,7 +66,11 @@ module Professor
     def export(ref, dir, index)
       return {ref: ref, path: Dir.pwd} if ref == "WORKTREE"
 
-      sha = capture("git", "rev-parse", "--verify", "--end-of-options", "#{ref}^{commit}").strip
+      begin
+        sha = capture("git", "rev-parse", "--verify", "--end-of-options", "#{ref}^{commit}").strip
+      rescue RuntimeError
+        raise "Cannot resolve #{ref.inspect}. Fetch both revisions (checkout fetch-depth: 0)."
+      end
       path = File.join(dir, index.to_s)
       Dir.mkdir(path)
       archive = File.join(dir, "revision.tar")

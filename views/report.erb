@@ -78,36 +78,20 @@
       }
     }
     function highlightFunctionReferences() {
-      // Build list of function names and their IDs
-      const functionMap = {};
-      const rows = document.querySelectorAll('tbody tr');
-      rows.forEach(row => {
-        const functionName = row.querySelector('td:first-child').textContent.trim().replace("()", "");
-        const rowId = row.id;
-        if (functionName && rowId) {
-          functionMap[functionName] = rowId;
-        }
+      const links = new Map();
+      document.querySelectorAll('tbody tr').forEach(row => {
+        links.set(row.cells[0].textContent.trim().replace(/\(\)$/, ''), row.id);
       });
-
-      // Process all run_details pre elements
-      const preElements = document.querySelectorAll('.definition pre');
-      preElements.forEach(pre => {
-        let content = pre.textContent;
-        
-        // Sort function names by length (longest first) to avoid partial matches
-        const sortedNames = Object.keys(functionMap).sort((a, b) => b.length - a.length);
-        
-        sortedNames.forEach(funcName => {
-          // Escape special regex characters
-          const escapedName = funcName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const regex = new RegExp(`\\b${escapedName}\\b`, 'g');
-          
-          content = content.replace(regex, match => {
-            return `<a href="#${functionMap[funcName]}" class="function-link">${match}</a>`;
-          });
+      document.querySelectorAll('.definition pre').forEach(pre => {
+        const parts = pre.textContent.split(/([A-Za-z0-9_#]+)/);
+        pre.replaceChildren();
+        parts.forEach((part, i) => {
+          if (!links.has(part) || !parts[i + 1]?.startsWith("(")) return pre.append(part);
+          const link = document.createElement('a');
+          link.href = '#' + links.get(part);
+          link.textContent = part;
+          pre.append(link);
         });
-        
-        pre.innerHTML = content;
       });
     }
 
@@ -120,7 +104,7 @@
     function clearDatabase() {
       if (confirm('Are you sure you want to clear all database entries? This action cannot be undone.')) {
         fetch('/clear', {
-          method: 'POST'
+          method: 'POST', headers: {'X-Professor-Vim': '1'}
         })
         .then(response => response.text())
         .then(data => {
@@ -147,7 +131,7 @@
       <option value="all" <%= selected_session.nil? || selected_session == 'all' ? 'selected' : '' %>>All Sessions</option>
       <% sessions.each_with_index do |session, index| %>
         <option value="<%= session['id'] %>" <%= selected_session.to_s == session['id'].to_s ? 'selected' : '' %>>
-          Session <%= sessions.length - index %> (<%= session['created_at'] %>)
+          Session <%= sessions.length - index %> (<%= Rack::Utils.escape_html(session['created_at'].to_s) %>)
         </option>
       <% end %>
     </select>
@@ -169,16 +153,16 @@
     </thead>
     <tbody>
       <% functions.each do |function| %>
-        <tr id="<%= function['name'].gsub('#', '-').gsub('()', '').strip() %>">
-          <td><%= function["name"] %></td>
-          <td><%= function["times_called"] %></td>
-          <td><%= function["total_time"] %></td>
-          <td><%= function["self_time"] %></td>
+        <tr id="function-<%= function['rowid'] %>">
+          <td><%= Rack::Utils.escape_html(function["name"].to_s) %></td>
+          <td><%= Rack::Utils.escape_html(function["times_called"].to_s) %></td>
+          <td><%= Rack::Utils.escape_html(function["total_time"].to_s) %></td>
+          <td><%= Rack::Utils.escape_html(function["self_time"].to_s) %></td>
           <td>
             <span class="expandable" onclick="toggleDefinition('definition-<%= function["rowid"] %>')">View Definition</span>
             <div id="definition-<%= function["rowid"] %>" class="definition">
-              <code><%= function["definition"] %></code>
-              <pre><%= Rack::Utils.escape_html(function["run_details"]) %></pre>
+              <code><%= Rack::Utils.escape_html(function["definition"].to_s) %></code>
+              <pre><%= Rack::Utils.escape_html(function["run_details"].to_s) %></pre>
             </div>
           </td>
         </tr>

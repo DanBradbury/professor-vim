@@ -5,7 +5,7 @@ module Professor
     DEFAULTS = {"regression_pct" => 15, "minimum_delta_ms" => 1}.freeze
 
     def initialize(path)
-      config = YAML.safe_load_file(path)
+      config = path ? YAML.safe_load_file(path) : {}
       validate_keys(config, %w[defaults benchmarks samples warmups], path)
       @defaults = DEFAULTS.merge(limits(config.fetch("defaults", {}), "defaults"))
       @cases = config.fetch("benchmarks", {})

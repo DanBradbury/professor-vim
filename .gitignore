@@ -1,2 +1,5 @@
 performance.db
 /professor-results/
+
+__pycache__/
+/.bundle/
