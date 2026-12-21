@@ -6,7 +6,7 @@ gem "rack", ">= 3.2.9", "< 4"
 gem "rack-session", ">= 2.1.2", "< 3"
 gem "sqlite3", ">= 2.10.2", "< 3"
 gem "rackup", "~> 2.2"
-gem "puma", "~> 7.0"
+gem "puma", "~> 8.2"
 
 group :test do
   gem "minitest", "~> 5.25"
